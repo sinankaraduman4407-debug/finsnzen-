@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Finanzen</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}
+ nav{display:flex;position:sticky;top:0;background:#1c1c1c;overflow-x:auto}
+ nav button{flex:1;padding:14px 12px;border:0;background:none;color:#aaa;font-size:15px;white-space:nowrap}
+ nav button.on{color:#fff;border-bottom:2px solid #4ade80}
+ main{padding:16px;max-width:600px;margin:auto}
+ .card{background:#1c1c1c;border-radius:12px;padding:14px;margin-bottom:12px}
+ .big{font-size:32px;font-weight:700}
+ input,select,button.add{width:100%;padding:12px;margin:4px 0;border-radius:8px;border:0;font-size:16px;box-sizing:border-box}
+ button.add{background:#4ade80;font-weight:700}
+ .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2a2a2a}
+ .plus{color:#4ade80}.minus{color:#f87171}
+ .bar{background:#2a2a2a;border-radius:6px;height:10px;margin-top:6px}
+ .bar div{background:#4ade80;height:10px;border-radius:6px}
+ a{color:#aaa}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="app"></main>
+<script>
+const KEY='finanz-daten';
+let db=JSON.parse(localStorage.getItem(KEY)||'{"tx":[]}');
+let tab='Übersicht';
+const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const tabs={
+ 'Übersicht':()=>{
+  const inc=db.tx.filter(t=>t.betrag>0).reduce((a,t)=>a+t.betrag,0);
+  const out=db.tx.filter(t=>t.betrag<0).reduce((a,t)=>a+t.betrag,0);
+  const kat={};
+  db.tx.filter(t=>t.betrag<0).forEach(t=>kat[t.kat]=(kat[t.kat]||0)-t.betrag);
+  return `<div class="card"><div>Saldo</div><div class="big">${eur(inc+out)}</div></div>
+  <div class="card"><div class="row"><span>Einnahmen</span><span class="plus">${eur(inc)}</span></div>
+  <div class="row"><span>Ausgaben</span><span class="minus">${eur(-out)}</span></div></div>
+  <div class="card"><b>Ausgaben nach Kategorie</b>${Object.entries(kat).map(([k,v])=>`<div class="row"><span>${k}</span><span>${eur(v)}</span></div>`).join('')}</div>`;
+ },
+ 'Buchungen':()=>`<div class="card">
+  <select id="typ"><option value="-1">Ausgabe</option><option value="1">Einnahme</option></select>
+  <input id="betrag" type="number" step="0.01" placeholder="Betrag">
+  <input id="kat" placeholder="Kategorie, z. B. Essen">
+  <button class="add" onclick="addTx()">Hinzufügen</button></div>
+  <div class="card">${db.tx.slice().reverse().map(t=>`<div class="row"><span>${t.kat}</span><span class="${t.betrag>0?'plus':'minus'}">${eur(t.betrag)}</span></div>`).join('')}</div>`
+};
+function addTx(){
+ const b=parseFloat(document.getElementById('betrag').value);
+ if(!b)return;
+ db.tx.push({betrag:b*document.getElementById('typ').value,kat:document.getElementById('kat').value||'Sonstiges',datum:new Date().toISOString()});
+ save();render();
+}
+function render(){
+ document.getElementById('nav').innerHTML=Object.keys(tabs).map(t=>`<button class="${t==tab?'on':''}" onclick="tab='${t}';render()">${t}</button>`).join('');
+ document.getElementById('app').innerHTML=tabs[tab]();
+}
+
+db.abos=db.abos||[];
+db.spar=db.spar||[];
+db.depots=db.depots||[];
+db.ziele=db.ziele||[];
+db.verlauf=db.verlauf||[];
+function addAbo(){
+ const b=parseFloat(document.getElementById('abobetrag').value);
+ const n=document.getElementById('aboname').value;
+ if(!b||!n)return;
+ db.abos.push({name:n,betrag:b,jahr:document.getElementById('abojahr').value==='1'});
+ save();render();
+}
+function addSpar(){
+ const b=parseFloat(document.getElementById('sparbetrag').value);
+ const n=document.getElementById('sparname').value;
+ if(!b||!n)return;
+ db.spar.push({name:n,betrag:b});
+ save();render();
+}
+function del(liste,i){db[liste].splice(i,1);save();render();}
+const aboMonat=a=>a.jahr?a.betrag/12:a.betrag;
+const summeAbos=()=>db.abos.reduce((s,a)=>s+aboMonat(a),0);
+const summeSpar=()=>db.spar.reduce((s,a)=>s+a.betrag,0);
+tabs['Abos']=()=>`<div class="card"><div>Pro Monat</div><div class="big">${eur(summeAbos())}</div><div>Pro Jahr: ${eur(summeAbos()*12)}</div></div>
+ <div class="card"><input id="aboname" placeholder="Name, z. B. Netflix">
+ <input id="abobetrag" type="number" step="0.01" placeholder="Betrag">
+ <select id="abojahr"><option value="0">monatlich</option><option value="1">jährlich</option></select>
+ <button class="add" onclick="addAbo()">Hinzufügen</button></div>
+ <div class="card">${db.abos.map((a,i)=>`<div class="row"><span>${a.name}${a.jahr?' (jährlich)':''}</span><span>${eur(a.betrag)} <a href="#" onclick="del('abos',${i});return false">x</a></span></div>`).join('')}</div>`;
+tabs['Sparen']=()=>`<div class="card"><div>Sparraten pro Monat</div><div class="big">${eur(summeSpar())}</div><div>Pro Jahr: ${eur(summeSpar()*12)}</div></div>
+ <div class="card"><input id="sparname" placeholder="Name, z. B. ETF-Sparplan">
+ <input id="sparbetrag" type="number" step="0.01" placeholder="Betrag pro Monat">
+ <button class="add" onclick="addSpar()">Hinzufügen</button></div>
+ <div class="card">${db.spar.map((a,i)=>`<div class="row"><span>${a.name}</span><span>${eur(a.betrag)} <a href="#" onclick="del('spar',${i});return false">x</a></span></div>`).join('')}</div>`;
+const altUebersicht=tabs['Übersicht'];
+tabs['Übersicht']=()=>altUebersicht()+`<div class="card"><b>Monatlich fix</b>
+ <div class="row"><span>Abos</span><span class="minus">${eur(summeAbos())}</span></div>
+ <div class="row"><span>Sparraten</span><span class="plus">${eur(summeSpar())}</span></div></div>`;
+
+function addDepot(){
+ const n=document.getElementById('depotname').value;
+ const w=parseFloat(document.getElementById('depotwert').value);
+ if(!n||isNaN(w))return;
+ db.depots.push({name:n,wert:w});
+ save();render();
+}
+function addZiel(){
+ const n=document.getElementById('zielname').value;
+ const z=parseFloat(document.getElementById('zielbetrag').value);
+ const a=parseFloat(document.getElementById('zielaktuell').value)||0;
+ if(!n||!z)return;
+ db.ziele.push({name:n,ziel:z,aktuell:a});
+ save();render();
+}
+function zielPlus(i){
+ const v=parseFloat(prompt('Wie viel einzahlen?'));
+ if(!v)return;
+ db.ziele[i].aktuell+=v;
+ save();render();
+}
+function stand(){
+ db.verlauf.push({datum:new Date().toISOString().slice(0,10),wert:vermoegen()});
+ save();render();
+}
+const saldo=()=>db.tx.reduce((s,t)=>s+t.betrag,0);
+const summeDepots=()=>db.depots.reduce((s,d)=>s+d.wert,0);
+const vermoegen=()=>summeDepots()+saldo();
+function kurve(){
+ const v=db.verlauf;
+ if(v.length<2)return '<div>Speichere mindestens zwei Stände, dann erscheint die Kurve.</div>';
+ const w=v.map(p=>p.wert),min=Math.min(...w),max=Math.max(...w),sp=(max-min)||1;
+ const pts=v.map((p,i)=>(10+i*(300/(v.length-1)))+','+(110-(p.wert-min)/sp*100)).join(' ');
+ return `<svg viewBox="0 0 320 120" width="100%"><polyline points="${pts}" fill="none" stroke="#4ade80" stroke-width="3"/></svg>
+ <div class="row"><span>${v[0].datum}</span><span>${v[v.length-1].datum}</span></div>`;
+}
+tabs['Depots']=()=>`<div class="card"><div>Depots gesamt</div><div class="big">${eur(summeDepots())}</div></div>
+ <div class="card"><input id="depotname" placeholder="Name, z. B. MSCI World ETF">
+ <input id="depotwert" type="number" step="0.01" placeholder="Aktueller Wert">
+ <button class="add" onclick="addDepot()">Hinzufügen</button></div>
+ <div class="card">${db.depots.map((d,i)=>`<div class="row"><span>${d.name}</span><span>${eur(d.wert)} <a href="#" onclick="del('depots',${i});return false">x</a></span></div>`).join('')}</div>`;
+tabs['Ziele']=()=>`<div class="card"><input id="zielname" placeholder="Ziel, z. B. Urlaub">
+ <input id="zielbetrag" type="number" step="0.01" placeholder="Zielbetrag">
+ <input id="zielaktuell" type="number" step="0.01" placeholder="Schon gespart">
+ <button class="add" onclick="addZiel()">Hinzufügen</button></div>
+ ${db.ziele.map((z,i)=>`<div class="card"><div class="row"><span>${z.name}</span><span>${eur(z.aktuell)} von ${eur(z.ziel)}</span></div>
+ <div class="bar"><div style="width:${Math.min(100,z.aktuell/z.ziel*100)}%"></div></div>
+ <button class="add" onclick="zielPlus(${i})">Einzahlen</button>
+ <a href="#" onclick="del('ziele',${i});return false">löschen</a></div>`).join('')}`;
+tabs['Vermögen']=()=>`<div class="card"><div>Vermögen gesamt</div><div class="big">${eur(vermoegen())}</div></div>
+ <div class="card"><b>Verteilung</b>${db.depots.map(d=>`<div class="row"><span>${d.name}</span><span>${vermoegen()?Math.round(d.wert/vermoegen()*100):0} %</span></div>`).join('')}
+ <div class="row"><span>Kontostand (Saldo)</span><span>${vermoegen()?Math.round(saldo()/vermoegen()*100):0} %</span></div></div>
+ <div class="card"><b>Entwicklung</b>${kurve()}<button class="add" onclick="stand()">Heutigen Stand speichern</button></div>`;
+
+render();
+</script>
+</body>
+</html>
