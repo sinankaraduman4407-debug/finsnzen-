@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Finanzen</title>
+<style>
+ *{box-sizing:border-box}
+ body{font-family:system-ui,sans-serif;margin:0;background:#0f1115;color:#eee}
+ header{display:flex;align-items:center;gap:14px;padding:14px 16px;padding-top:max(14px,env(safe-area-inset-top));position:sticky;top:0;background:#0f1115;z-index:5}
+ header h1{font-size:20px;margin:0}
+ #burger{background:none;border:0;color:#fff;font-size:28px;padding:0;line-height:1}
+ #overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9}
+ #drawer{position:fixed;top:0;bottom:0;left:0;width:270px;background:#1a1d24;z-index:10;padding:24px 0;padding-top:max(24px,env(safe-area-inset-top))}
+ #drawer button{display:block;width:100%;text-align:left;background:none;border:0;color:#ccc;font-size:18px;padding:16px 24px}
+ #drawer button.on{color:#4ade80;background:#22262f}
+ main{padding:0 16px 40px;max-width:600px;margin:auto}
+ .card{background:#1a1d24;border-radius:16px;padding:16px;margin-bottom:12px}
+ .hero{background:linear-gradient(135deg,#1f3d2e,#1a1d24)}
+ .big{font-size:38px;font-weight:700;margin-top:4px}
+ .label{color:#9aa0aa;font-size:14px}
+ .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+ .grid .card{margin:0}
+ .mid{font-size:22px;font-weight:600;margin-top:4px}
+ input,select,button.add{width:100%;padding:12px;margin:4px 0;border-radius:10px;border:0;font-size:16px}
+ button.add{background:#4ade80;color:#000;font-weight:700}
+ .row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #2a2e38}
+ .row:last-child{border-bottom:0}
+ .plus{color:#4ade80}.minus{color:#f87171}
+ .bar{background:#2a2e38;border-radius:6px;height:10px;margin-top:6px}
+ .bar div{background:#4ade80;height:10px;border-radius:6px}
+ .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+ .donut{display:flex;justify-content:center;margin:8px 0}
+ a{color:#9aa0aa}
+</style>
+</head>
+<body>
+<header><button id="burger" onclick="toggleMenu()">☰</button><h1 id="titel"></h1></header>
+<div id="menu"></div>
+<main id="app"></main>
+<script>
+const KEY='finanz-daten';
+let db=JSON.parse(localStorage.getItem(KEY)||'{}');
+db.tx=db.tx||[];db.abos=db.abos||[];db.spar=db.spar||[];
+db.depots=db.depots||[];db.ziele=db.ziele||[];db.verlauf=db.verlauf||[];
+if(db.ziele.length){db.ziele.forEach(z=>db.spar.push({name:z.name,betrag:0,stand:z.aktuell,ziel:z.ziel}));db.ziele=[];}
+let tab='Dashboard',menuOffen=false;
+const FARBEN=['#4ade80','#60a5fa','#f59e0b','#c084fc','#f472b6','#2dd4bf','#fb7185','#a3e635'];
+const heute=()=>new Date().toISOString().slice(0,10);
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const val=id=>document.getElementById(id).value;
+const saldo=()=>db.tx.reduce((s,t)=>s+t.betrag,0);
+const summeDepots=()=>db.depots.reduce((s,d)=>s+d.wert,0);
+const summeStaende=()=>db.spar.reduce((s,p)=>s+(p.stand||0),0);
+const vermoegen=()=>saldo()+summeDepots()+summeStaende();
+const aboMonat=a=>a.jahr?a.betrag/12:a.betrag;
+const summeAbos=()=>db.abos.reduce((s,a)=>s+aboMonat(a),0);
+const summeRaten=()=>db.spar.reduce((s,p)=>s+(p.betrag||0),0);
+function save(){
+ const v=vermoegen(),l=db.verlauf[db.verlauf.length-1];
+ if(l&&l.datum===heute())l.wert=v;
+ else if(v!==0||db.verlauf.length)db.verlauf.push({datum:heute(),wert:v});
+ localStorage.setItem(KEY,JSON.stringify(db));
+}
+function del(liste,i){db[liste].splice(i,1);save();render();}
+function addTx(){
+ const b=parseFloat(val('betrag'));if(!b)return;
+ db.tx.push({betrag:b*val('typ'),kat:val('kat')||'Sonstiges',datum:new Date().toISOString()});
+ save();render();
+}
+function addAbo(){
+ const b=parseFloat(val('abobetrag')),n=val('aboname');if(!b||!n)return;
+ db.abos.push({name:n,betrag:b,jahr:val('abojahr')==='1'});save();render();
+}
+function addSpar(){
+ const n=val('sparname');if(!n)return;
+ db.spar.push({name:n,betrag:parseFloat(val('sparrate'))||0,stand:parseFloat(val('sparstand'))||0,ziel:parseFloat(val('sparziel'))||0});
+ save();render();
+}
+function einzahlen(i){
+ const v=parseFloat(prompt('Wie viel einzahlen?'));if(!v)return;
+ db.spar[i].stand=(db.spar[i].stand||0)+v;save();render();
+}
+function addDepot(){
+ const n=val('depotname'),w=parseFloat(val('depotwert'));if(!n||isNaN(w))return;
+ db.depots.push({name:n,wert:w});save();render();
+}
+function depotAendern(i){
+ const v=parseFloat(prompt('Neuer Wert von '+db.depots[i].name+'?'));if(isNaN(v))return;
+ db.depots[i].wert=v;save();render();
+}
+function donut(){
+ const teile=[];
+ if(saldo()>0)teile.push({n:'Bankkonto',w:saldo()});
+ db.depots.forEach(d=>{if(d.wert>0)teile.push({n:d.name,w:d.wert});});
+ db.spar.forEach(p=>{if((p.stand||0)>0)teile.push({n:p.name,w:p.stand});});
+ const sum=teile.reduce((s,t)=>s+t.w,0);
+ if(!sum)return '<div class="label">Trag Konto, Depot oder Sparpläne ein, dann erscheint hier die Verteilung.</div>';
+ let off=0;
+ const ringe=teile.map((t,i)=>{
+  const p=t.w/sum*100;
+  const s=`<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${FARBEN[i%FARBEN.length]}" stroke-width="6" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${25-off}"/>`;
+  off+=p;return s;
+ }).join('');
+ const legende=teile.map((t,i)=>`<div class="row"><span><span class="dot" style="background:${FARBEN[i%FARBEN.length]}"></span>${t.n}</span><span>${Math.round(t.w/sum*100)} %</span></div>`).join('');
+ return `<div class="donut"><svg viewBox="0 0 42 42" width="200" height="200">${ringe}</svg></div>${legende}`;
+}
+function kurve(){
+ const v=db.verlauf;
+ if(v.length<2)return '<div class="label">Die Kurve entsteht, sobald du an zwei verschiedenen Tagen etwas eingetragen hast.</div>';
+ const w=v.map(p=>p.wert),min=Math.min(...w),max=Math.max(...w),sp=(max-min)||1;
+ const xy=v.map((p,i)=>[10+i*(300/(v.length-1)),100-(p.wert-min)/sp*80]);
+ const linie=xy.map(p=>p.join(',')).join(' ');
+ const flaeche=linie+' 310,110 10,110';
+ return `<svg viewBox="0 0 320 120" width="100%"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ade80" stop-opacity=".4"/><stop offset="1" stop-color="#4ade80" stop-opacity="0"/></linearGradient></defs><polygon points="${flaeche}" fill="url(#g)"/><polyline points="${linie}" fill="none" stroke="#4ade80" stroke-width="3" stroke-linejoin="round"/></svg><div class="row"><span class="label">${v[0].datum}: ${eur(v[0].wert)}</span><span class="label">${v[v.length-1].datum}: ${eur(v[v.length-1].wert)}</span></div>`;
+}
+const tabs={
+ 'Dashboard':()=>`<div class="card hero"><div class="label">Gesamtvermögen</div><div class="big">${eur(vermoegen())}</div></div>
+ <div class="card"><div class="label">Verteilung</div>${donut()}</div>
+ <div class="card"><div class="label">Entwicklung</div>${kurve()}</div>
+ <div class="grid">
+  <div class="card"><div class="label">Bankkonto</div><div class="mid">${eur(saldo())}</div></div>
+  <div class="card"><div class="label">Depot</div><div class="mid">${eur(summeDepots())}</div></div>
+  <div class="card"><div class="label">Sparen pro Monat</div><div class="mid plus">${eur(summeRaten())}</div></div>
+  <div class="card"><div class="label">Abos pro Monat</div><div class="mid minus">${eur(summeAbos())}</div></div>
+ </div>`,
+ 'Bankkonto':()=>{
+  const inc=db.tx.filter(t=>t.betrag>0).reduce((a,t)=>a+t.betrag,0);
+  const out=db.tx.filter(t=>t.betrag<0).reduce((a,t)=>a+t.betrag,0);
+  const kat={};
+  db.tx.filter(t=>t.betrag<0).forEach(t=>kat[t.kat]=(kat[t.kat]||0)-t.betrag);
+  return `<div class="card hero"><div class="label">Kontostand</div><div class="big">${eur(inc+out)}</div>
+  <div class="row"><span>Einnahmen</span><span class="plus">${eur(inc)}</span></div>
+  <div class="row"><span>Ausgaben</span><span class="minus">${eur(-out)}</span></div></div>
+  <div class="card"><select id="typ"><option value="-1">Ausgabe</option><option value="1">Einnahme</option></select>
+  <input id="betrag" type="number" step="0.01" placeholder="Betrag">
+  <input id="kat" placeholder="Kategorie, z. B. Essen">
+  <button class="add" onclick="addTx()">Hinzufügen</button></div>
+  <div class="card"><div class="label">Ausgaben nach Kategorie</div>${Object.entries(kat).map(([k,v])=>`<div class="row"><span>${k}</span><span>${eur(v)}</span></div>`).join('')}</div>
+  <div class="card"><div class="label">Buchungen</div>${db.tx.map((t,i)=>({t,i})).reverse().map(({t,i})=>`<div class="row"><span>${t.kat}</span><span class="${t.betrag>0?'plus':'minus'}">${eur(t.betrag)} <a href="#" onclick="del('tx',${i});return false">x</a></span></div>`).join('')}</div>`;
+ },
+ 'Depot':()=>`<div class="card hero"><div class="label">Depot gesamt</div><div class="big">${eur(summeDepots())}</div></div>
+ <div class="card"><input id="depotname" placeholder="Name, z. B. MSCI World ETF">
+ <input id="depotwert" type="number" step="0.01" placeholder="Aktueller Wert">
+ <button class="add" onclick="addDepot()">Hinzufügen</button></div>
+ <div class="card">${db.depots.map((d,i)=>`<div class="row"><span>${d.name}</span><span>${eur(d.wert)} <a href="#" onclick="depotAendern(${i});return false">ändern</a> <a href="#" onclick="del('depots',${i});return false">x</a></span></div>`).join('')}</div>`,
+ 'Sparpläne':()=>`<div class="card hero"><div class="label">Sparen pro Monat</div><div class="big">${eur(summeRaten())}</div><div class="label">Gespart insgesamt: ${eur(summeStaende())}</div></div>
+ <div class="card"><input id="sparname" placeholder="Name, z. B. Aktiendepot, Urlaub, Geschenke">
+ <input id="sparrate" type="number" step="0.01" placeholder="Rate pro Monat">
+ <input id="sparstand" type="number" step="0.01" placeholder="Schon gespart (optional)">
+ <input id="sparziel" type="number" step="0.01" placeholder="Zielbetrag (optional)">
+ <button class="add" onclick="addSpar()">Sparplan anlegen</button></div>
+ ${db.spar.map((p,i)=>`<div class="card"><div class="row"><b>${p.name}</b><span>${eur(p.betrag||0)} / Monat</span></div>
+ <div class="row"><span class="label">Gespart</span><span>${eur(p.stand||0)}${p.ziel?' von '+eur(p.ziel):''}</span></div>
+ ${p.ziel?`<div class="bar"><div style="width:${Math.min(100,(p.stand||0)/p.ziel*100)}%"></div></div>`:''}
+ <button class="add" onclick="einzahlen(${i})">Einzahlen</button>
+ <a href="#" onclick="del('spar',${i});return false">löschen</a></div>`).join('')}`,
+ 'Abonnements':()=>`<div class="card hero"><div class="label">Abos pro Monat</div><div class="big">${eur(summeAbos())}</div><div class="label">Pro Jahr: ${eur(summeAbos()*12)}</div></div>
+ <div class="card"><input id="aboname" placeholder="Name, z. B. Netflix">
+ <input id="abobetrag" type="number" step="0.01" placeholder="Betrag">
+ <select id="abojahr"><option value="0">monatlich</option><option value="1">jährlich</option></select>
+ <button class="add" onclick="addAbo()">Hinzufügen</button></div>
+ <div class="card">${db.abos.map((a,i)=>`<div class="row"><span>${a.name}${a.jahr?' (jährlich)':''}</span><span>${eur(a.betrag)} <a href="#" onclick="del('abos',${i});return false">x</a></span></div>`).join('')}</div>`
+};
+function toggleMenu(){menuOffen=!menuOffen;render();}
+function gehe(t){tab=t;menuOffen=false;render();window.scrollTo(0,0);}
+function render(){
+ document.getElementById('titel').textContent=tab;
+ document.getElementById('menu').innerHTML=menuOffen?`<div id="overlay" onclick="toggleMenu()"></div><div id="drawer">${Object.keys(tabs).map(t=>`<button class="${t==tab?'on':''}" onclick="gehe('${t}')">${t}</button>`).join('')}</div>`:'';
+ document.getElementById('app').innerHTML=tabs[tab]();
+}
+save();
+render();
+</script>
+</body>
+</html>
